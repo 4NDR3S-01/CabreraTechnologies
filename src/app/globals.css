@@ -43,7 +43,11 @@ a { color: inherit; }
   position: fixed;
   inset: 0;
   width: 100vw;
+  /* Altura "grande" estable: en móvil cubre también la zona de la barra del navegador,
+     así la escena no cambia de tamaño (ni salta) cuando la barra se oculta al hacer scroll. */
   height: 100vh;
+  height: 100lvh;
+  bottom: auto;
   display: block;
   z-index: 0;
 }
@@ -148,10 +152,11 @@ a { color: inherit; }
 
 .panel {
   position: fixed;
+  /* Anclado arriba y abajo: sigue la pantalla visible real. Con una altura fija (svh),
+     al ocultarse la barra de Chrome el texto quedaba flotando a media pantalla. */
   top: 0;
+  bottom: 0;
   left: 0;
-  height: 100vh;
-  height: 100svh;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -306,8 +311,22 @@ a { color: inherit; }
   .chapter--hero .panel { justify-content: flex-end; }
   .panel p { font-size: var(--step-0); }
   .rail { display: none; }
+  .tags { padding-right: 4.5rem; } /* no pasar por debajo del botón de WhatsApp */
     .contact-inner { grid-template-columns: 1fr; }
   .areas-grid { grid-template-columns: 1fr; }
+}
+
+/* Celulares con poca altura visible (barras del navegador): texto compacto para que
+   no suba hasta el centro y tape la escena. Las etiquetas se omiten aquí porque los
+   mismos servicios aparecen completos en la sección de contacto. */
+@media (max-width: 760px) and (max-height: 780px) {
+  .panel { padding-bottom: 5.25rem; }
+  .panel h2 { font-size: clamp(1.7rem, 8.4vw, 2.2rem); margin-bottom: 0.8rem; }
+  .panel p { font-size: 0.94rem; line-height: 1.42; margin-bottom: 0; max-width: 40ch; }
+  .panel .tags { display: none; }
+  .panel .soon { margin-top: 1rem; font-size: 0.85rem; }
+  .chapter--hero .hero-title { font-size: min(var(--step-5), 18vw); margin-bottom: 1.1rem; }
+  .chapter--hero .lead { margin-bottom: 1.1rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

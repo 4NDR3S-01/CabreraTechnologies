@@ -670,9 +670,15 @@ export function createScene(canvas, { lowPower = false, font = "sans-serif" } = 
   bloom.enabled = quality.bloom;
   composer.addPass(new OutputPass());
 
+  // Se mide el propio lienzo (alto estable, 100lvh): ocultar o mostrar la barra del
+  // navegador en el celular no cambia su tamaño, así que la escena no salta.
+  let lastSize = "";
   function resize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    const key = `${w}x${h}x${quality.scale}x${quality.bloom}`;
+    if (key === lastSize) return;
+    lastSize = key;
     renderer.setPixelRatio(basePixelRatio * quality.scale);
     composer.setPixelRatio(basePixelRatio * quality.scale);
     renderer.setSize(w, h, false);
