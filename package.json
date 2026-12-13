@@ -1,0 +1,22 @@
+{
+  "name": "cabrera-technologies",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sitio web de Cabrera Technologies con recorrido 3D controlado por el scroll.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "lenis": "^1.3.30",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  }
+}
