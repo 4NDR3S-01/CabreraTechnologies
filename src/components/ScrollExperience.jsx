@@ -4,14 +4,11 @@ import { useEffect } from "react";
 import Lenis from "lenis";
 import { clamp01, range } from "@/scene/math";
 
-function hasWebGL() {
-  try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
+// Cede el turno al navegador: deja pintar un cuadro antes de seguir con trabajo pesado.
+const breathe = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+// Misma curva que la transición CSS de la barra (cubic-bezier(.22,1,.36,1)), aproximada.
+const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 4);
+const BAR_MS = 850;
 
 /*
  * Conecta el scroll con la escena 3D. Cada capítulo (.chapter) aporta una unidad
@@ -33,6 +30,8 @@ export default function ScrollExperience() {
     const loader = document.getElementById("loader");
     const stepEl = document.getElementById("loader-step");
     const pctEl = document.getElementById("loader-pct");
+    const fillEl = document.getElementById("loader-fill");
+    const runnerEl = document.getElementById("loader-runner");
 
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
     window.scrollTo(0, 0);
@@ -84,13 +83,39 @@ export default function ScrollExperience() {
     };
     window.addEventListener("pointermove", onMove);
 
-    /* ---------- pantalla de carga ---------- */
-    let target = 0;   // progreso real alcanzado (0–1)
-    let shown = 0;    // progreso mostrado, que lo persigue con suavidad
+    /* ---------- pantalla de carga ----------
+       La barra la anima el compositor (transición CSS de transform): aquí solo se le da
+       el destino. El porcentaje sigue la misma curva para que ambos vayan a la par. */
+    let target = 0;
+    let from = 0;
+    let changedAt = performance.now();
     let finished = false;
+    const shownAt = (now) => from + (target - from) * easeOut((now - changedAt) / BAR_MS);
+
+    let pendingLabel = null;
+    let swapTimer = 0;
+    const swapLabel = (label) => {
+      if (!stepEl || label === (pendingLabel ?? stepEl.textContent)) return;
+      pendingLabel = label;
+      if (reduced) { stepEl.textContent = label; return; }
+      stepEl.classList.add("is-swapping");
+      clearTimeout(swapTimer);
+      swapTimer = setTimeout(() => {
+        stepEl.textContent = pendingLabel;
+        stepEl.classList.remove("is-swapping");
+      }, 180);
+    };
+
     const setStep = (p, label) => {
-      target = Math.max(target, p);
-      if (label && stepEl) stepEl.textContent = label;
+      if (p > target) {
+        const now = performance.now();
+        from = shownAt(now);
+        target = p;
+        changedAt = now;
+        if (fillEl) fillEl.style.transform = `scaleX(${p})`;
+        if (runnerEl) runnerEl.style.transform = `translateX(${(p * 100).toFixed(2)}%)`;
+      }
+      if (label) swapLabel(label);
     };
     const finish = () => {
       if (finished) return;
@@ -100,6 +125,8 @@ export default function ScrollExperience() {
     const safety = setTimeout(finish, 15000); // nunca dejar a nadie atrapado en la carga
 
     let exiting = false;
+    let curtainMoving = false;
+    let loaderGone = false;
     const exitLoader = () => {
       exiting = true;
       setTimeout(() => {
@@ -107,8 +134,12 @@ export default function ScrollExperience() {
         html.classList.remove("is-loading");
         html.classList.add("is-entered");
         lenis.start();
-        setTimeout(() => loader?.remove(), 1200);
-      }, reduced ? 0 : 280);
+        setTimeout(() => {
+          loader?.remove();
+          loaderGone = true;
+          curtainMoving = false;
+        }, 1150);
+      }, reduced ? 0 : 320);
     };
 
     /* ---------- bucle principal ---------- */
@@ -121,13 +152,9 @@ export default function ScrollExperience() {
       lenis.raf(now);
 
       if (loader && !exiting) {
-        // avanza por tiempo (no por fotograma) para que no se atrase en equipos lentos
-        const dt = Math.min((now - (frame.last || now)) / 1000, 0.1);
-        shown += (target - shown) * (reduced ? 1 : Math.min(1, dt * 7));
-        if (target - shown < 0.002) shown = target;
-        loader.style.setProperty("--p", shown.toFixed(4));
+        const shown = reduced ? target : shownAt(now);
         if (pctEl) pctEl.textContent = `${Math.round(shown * 100)}%`;
-        if (finished && shown >= 1) exitLoader();
+        if (finished && now - changedAt >= (reduced ? 0 : BAR_MS)) exitLoader();
       }
 
       const { t, local, y, vh } = progress();
@@ -150,39 +177,44 @@ export default function ScrollExperience() {
 
       mx += (tmx - mx) * 0.05;
       my += (tmy - my) * 0.05;
-      if (scene && (!html.classList.contains("is-loading") || exiting)) {
+      // Mientras sube la cortina la escena se ve quieta: se dibuja una sola vez y se deja
+      // todo el rendimiento a la animación de salida. Luego vuelve a dibujarse cada cuadro.
+      if (scene && !curtainMoving && (!html.classList.contains("is-loading") || exiting)) {
         scene.render(t, (now - start) / 1000, mx, my);
+        if (exiting && !loaderGone) curtainMoving = true;
       }
-      frame.last = now;
       if (alive) raf = requestAnimationFrame(frame);
     }
     raf = requestAnimationFrame(frame);
 
     (async () => {
-      setStep(0.06, "Cargando tipografías");
+      // El motor 3D se descarga en paralelo desde ya; el trabajo pesado (armar la escena,
+      // compilar sombreadores) espera a que el logo termine de dibujarse para no trabarlo.
+      const engine = import("@/scene/createScene");
+      const introDone = new Promise((r) => setTimeout(r, reduced ? 0 : Math.max(0, 1450 - performance.now())));
+
+      setStep(0.08, "Cargando tipografías");
       await document.fonts.ready;
       if (!alive) return;
-      setStep(0.18, "Cargando el motor 3D");
-
-      if (!hasWebGL()) {
-        html.classList.add("no-webgl");
-        finish();
-        return;
-      }
+      setStep(0.2, "Cargando el motor 3D");
       try {
-        const { createScene } = await import("@/scene/createScene");
+        const { createScene } = await engine;
+        setStep(0.38, "Cargando el motor 3D");
+        await introDone;
         if (!alive) return;
-        setStep(0.45, "Armando el circuito");
-        await new Promise((r) => requestAnimationFrame(r));
+        setStep(0.46, "Armando el circuito");
+        await breathe();
         if (!alive) return;
         const font = getComputedStyle(html).getPropertyValue("--font-display").trim() || "sans-serif";
         const s = createScene(document.getElementById("scene"), { lowPower, font });
-        setStep(0.58, "Preparando el recorrido");
-        await s.warmup((k) => setStep(0.58 + k * 0.42));
+        setStep(0.6, "Preparando el recorrido");
+        await breathe();
+        await s.warmup((k) => setStep(0.6 + k * 0.4));
         if (!alive) return;
         scene = s;
         html.classList.add("scene-ready");
       } catch (err) {
+        // sin WebGL (o si algo falla) la página sigue funcionando sin la escena
         console.error(err);
         html.classList.add("no-webgl");
       }
@@ -192,6 +224,7 @@ export default function ScrollExperience() {
     return () => {
       alive = false;
       clearTimeout(safety);
+      clearTimeout(swapTimer);
       cancelAnimationFrame(raf);
       lenis.destroy();
       window.removeEventListener("resize", measure);

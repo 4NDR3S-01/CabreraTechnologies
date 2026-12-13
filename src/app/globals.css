@@ -314,11 +314,12 @@ a { color: inherit; }
   .hint-bar { animation: none; }
 }
 
-/* ---------- pantalla de carga ---------- */
+/* ---------- pantalla de carga ----------
+   Regla de oro: aquí solo se animan transform y opacity (los anima el compositor,
+   no se traban aunque el hilo principal esté ocupado armando la escena 3D). */
 html.is-loading, html.is-loading body { overflow: hidden; }
 
 .loader {
-  --p: 0;
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -329,56 +330,102 @@ html.is-loading, html.is-loading body { overflow: hidden; }
     repeating-linear-gradient(90deg, transparent 0 47px, rgba(20, 184, 196, 0.05) 47px 48px),
     repeating-linear-gradient(0deg, transparent 0 47px, rgba(20, 184, 196, 0.05) 47px 48px),
     var(--navy-deep);
-  clip-path: inset(0 0 0 0);
-  transition: clip-path 1s cubic-bezier(0.76, 0, 0.24, 1);
+  will-change: transform;
+  transition: transform 1.05s cubic-bezier(0.76, 0, 0.24, 1);
+}
+/* borde luminoso que barre la pantalla al salir */
+.loader::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--cyan);
+  box-shadow: 0 0 18px 3px rgba(20, 184, 196, 0.7);
+  opacity: 0;
+  transition: opacity 0.3s ease;
 }
 .loader-inner {
   display: grid;
   justify-items: center;
   gap: 2.2rem;
-  transition: opacity 0.5s ease, transform 0.8s cubic-bezier(0.76, 0, 0.24, 1);
+  transition: opacity 0.45s ease, transform 0.9s cubic-bezier(0.76, 0, 0.24, 1);
 }
 
-/* el ícono se dibuja solo: arco blanco, luego la pista cian y los dos puntos */
-.loader-mark { width: clamp(96px, 14vw, 132px); height: auto; overflow: visible; }
+/* ícono: se dibuja solo (arco, pista, puntos) y luego respira con un halo */
+.loader-mark-wrap { position: relative; display: grid; place-items: center; }
+.loader-mark { position: relative; width: clamp(96px, 14vw, 132px); height: auto; overflow: visible; }
+.loader-glow {
+  position: absolute;
+  width: 190%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 184, 196, 0.38) 0%, rgba(20, 184, 196, 0) 62%);
+  opacity: 0;
+  transform: scale(0.7);
+  will-change: transform, opacity;
+  animation: lg-in 0.8s ease-out 1.2s forwards, lg-breathe 2.4s ease-in-out 2s infinite;
+}
+@keyframes lg-in { to { opacity: 0.7; transform: scale(1); } }
+@keyframes lg-breathe {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
 .lm-arc, .lm-trace { fill: none; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
-.lm-arc { stroke: var(--white); stroke-width: 13; animation: lm-draw 1.1s cubic-bezier(0.65, 0, 0.35, 1) 0.15s forwards; }
-.lm-trace { stroke: var(--cyan); stroke-width: 6; animation: lm-draw 0.5s ease-out 1.05s forwards; }
+.lm-arc { stroke: var(--white); stroke-width: 13; animation: lm-draw 1s cubic-bezier(0.65, 0, 0.35, 1) 0.1s forwards; }
+.lm-trace { stroke: var(--cyan); stroke-width: 6; animation: lm-draw 0.4s ease-out 0.95s forwards; }
 .lm-core, .lm-pad { fill: var(--cyan); transform-box: fill-box; transform-origin: center; transform: scale(0); }
-.lm-core { animation: lm-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.95s forwards, lm-pulse 1.6s ease-in-out 1.6s infinite; }
-.lm-pad { animation: lm-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 1.45s forwards; }
+.lm-core { animation: lm-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.85s forwards; }
+.lm-pad { animation: lm-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 1.25s forwards; }
 @keyframes lm-draw { to { stroke-dashoffset: 0; } }
 @keyframes lm-pop { to { transform: scale(1); } }
-@keyframes lm-pulse {
-  0%, 100% { filter: drop-shadow(0 0 0 rgba(20, 184, 196, 0)); }
-  50% { filter: drop-shadow(0 0 10px rgba(20, 184, 196, 0.9)); }
-}
 
-/* barra de progreso como una pista de circuito con una chispa en la punta */
+/* barra: una pista de circuito con una chispa en la punta */
 .loader-track {
   position: relative;
   width: min(260px, 64vw);
   height: 2px;
   background: rgba(255, 255, 255, 0.1);
 }
-.loader-fill {
+.loader-fill,
+.loader-runner {
   position: absolute;
   inset: 0;
-  background: var(--cyan);
   transform-origin: left center;
-  transform: scaleX(var(--p));
+  will-change: transform;
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.loader-fill {
+  overflow: hidden;
+  background: var(--cyan);
+  transform: scaleX(0);
+}
+/* destello que recorre la parte ya cargada: nunca se queda quieto */
+.loader-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+  animation: lf-sheen 1.3s linear infinite;
+}
+@keyframes lf-sheen { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.loader-runner { transform: translateX(0); }
 .loader-spark {
   position: absolute;
   top: 50%;
-  left: calc(var(--p) * 100%);
+  left: 0;
   width: 8px;
   height: 8px;
   margin: -4px 0 0 -4px;
   border-radius: 50%;
   background: var(--white);
   box-shadow: 0 0 6px 2px var(--cyan), 0 0 18px 4px rgba(20, 184, 196, 0.6);
+  animation: ls-pulse 0.9s ease-in-out infinite;
 }
+@keyframes ls-pulse { 50% { transform: scale(1.45); opacity: 0.8; } }
+
 .loader-status {
   display: flex;
   justify-content: space-between;
@@ -388,11 +435,14 @@ html.is-loading, html.is-loading body { overflow: hidden; }
   font-size: 0.85rem;
   color: var(--mist);
 }
-.loader-pct { font-variant-numeric: tabular-nums; color: var(--white); font-weight: 600; }
+.loader-step { transition: opacity 0.18s ease, transform 0.18s ease; }
+.loader-step.is-swapping { opacity: 0; transform: translateY(4px); }
+.loader-pct { font-variant-numeric: tabular-nums; color: var(--white); font-weight: 600; min-width: 4ch; text-align: right; }
 
-/* salida: el contenido se eleva y la cortina sube revelando el chip */
-.loader.is-done { clip-path: inset(0 0 100% 0); pointer-events: none; }
-.loader.is-done .loader-inner { opacity: 0; transform: translateY(-40px) scale(0.96); }
+/* salida: la cortina sube (transform, acelerado) con su borde luminoso */
+.loader.is-done { transform: translateY(-100%); pointer-events: none; }
+.loader.is-done::after { opacity: 1; }
+.loader.is-done .loader-inner { opacity: 0; transform: translateY(-60px) scale(0.96); }
 
 /* entrada del título una vez retirada la carga */
 .hero-title .hero-line,
@@ -412,7 +462,9 @@ html.is-entered .chapter--hero .scroll-hint { transition-delay: 1s; }
   .lm-arc, .lm-trace { stroke-dashoffset: 0; animation: none; }
   .lm-core, .lm-pad { transform: none; animation: none; }
   .loader { transition: opacity 0.3s; }
-  .loader.is-done { clip-path: none; opacity: 0; }
+  .loader.is-done { transform: none; opacity: 0; }
+  .loader-glow, .loader-spark, .loader-fill::after { animation: none; }
+  .loader-glow { opacity: 0.7; transform: none; }
   html.is-loading .hero-title .hero-line,
   html.is-loading .chapter--hero .lead,
   html.is-loading .chapter--hero .scroll-hint { transform: none; }

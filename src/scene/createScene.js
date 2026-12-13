@@ -3,10 +3,9 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { COLORS as C } from "./colors";
 import { clamp01, smooth, range, lerp, rng } from "./math";
-import { dieTexture, screenTexture, phoneTexture } from "./textures";
+import { dieTexture, screenTexture, phoneTexture, environmentTexture } from "./textures";
 
 /*
  * Toda la escena es una función pura del progreso `t` (0 → 5):
@@ -19,8 +18,14 @@ import { dieTexture, screenTexture, phoneTexture } from "./textures";
 /* ------------------------------------------------------------------ */
 
 export function createScene(canvas, { lowPower = false, font = "sans-serif" } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowPower, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowPower ? 1.25 : 2));
+  // Sin antialias en el lienzo: con postproceso (bloom) se dibuja en un búfer intermedio,
+  // así que el antialias del lienzo solo costaba rendimiento sin mejorar nada.
+  // Tampoco se usa MSAA en ese búfer: medido en un equipo real, multiplicaba por 5
+  // el tiempo de preparar cada sombreador (tirones de hasta 1 s en la carga).
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+  const basePixelRatio = Math.min(window.devicePixelRatio, lowPower ? 1.25 : 1.75);
+  let quality = { scale: 1, bloom: !lowPower };
+  renderer.setPixelRatio(basePixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
 
@@ -30,10 +35,14 @@ export function createScene(canvas, { lowPower = false, font = "sans-serif" } = 
 
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
 
-  // reflejos suaves para que el metal (pines, aluminio) se vea como metal
+  // Reflejos para que el metal (pines, aluminio) se vea como metal. Se usa un ambiente
+  // pintado en una textura diminuta: cuesta una fracción de generar una sala 3D (RoomEnvironment).
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.35;
+  const envTex = environmentTexture();
+  scene.environment = pmrem.fromEquirectangular(envTex).texture;
+  scene.environmentIntensity = 0.55;
+  envTex.dispose();
+  pmrem.dispose();
 
   // luces
   scene.add(new THREE.HemisphereLight(0xd6e6ff, 0x050c1c, 0.9));
@@ -657,12 +666,15 @@ export function createScene(canvas, { lowPower = false, font = "sans-serif" } = 
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.55, 0.82);
-  if (!lowPower) composer.addPass(bloom);
+  composer.addPass(bloom);
+  bloom.enabled = quality.bloom;
   composer.addPass(new OutputPass());
 
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    renderer.setPixelRatio(basePixelRatio * quality.scale);
+    composer.setPixelRatio(basePixelRatio * quality.scale);
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     camera.aspect = w / h;
@@ -686,16 +698,42 @@ export function createScene(canvas, { lowPower = false, font = "sans-serif" } = 
   // Ensaya el recorrido sin mostrarlo: la GPU compila cada material y sombreador
   // antes del primer scroll, así no hay tirones al llegar a cada escena.
   async function warmup(onProgress = () => {}) {
-    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-    if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
-    const samples = [0, 0.7, 1.3, 1.95, 2.25, 2.6, 2.8, 3.2, 3.5, 3.9, 4.3, 4.8, 5];
+    const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+    // 1) Compilación en paralelo (KHR_parallel_shader_compile): no congela la página.
+    //    Se compila contra el búfer del compositor, que es donde se dibuja de verdad
+    //    (dibujar en pantalla usa otra variante de cada sombreador), y con todos los
+    //    objetos visibles, incluidas las piezas que al inicio están ocultas.
+    if (renderer.compileAsync) {
+      const hidden = [];
+      scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+      const prevTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(composer.readBuffer);
+      try {
+        await renderer.compileAsync(scene, camera);
+      } finally {
+        renderer.setRenderTarget(prevTarget);
+        hidden.forEach((o) => (o.visible = false));
+      }
+    }
+    onProgress(0.6);
+
+    // 2) Ensayo del recorrido: sube texturas y prepara los pases de brillo.
+    const samples = [0, 1.3, 2.25, 2.7, 3.4, 4.4];
     for (let i = 0; i < samples.length; i++) {
       render(samples[i], i * 0.3);
       await frame();
-      onProgress((i + 1) / samples.length);
+      onProgress(0.6 + (0.4 * (i + 1)) / samples.length);
     }
     render(0, 0);
   }
 
-  return { render, warmup };
+  // Calidad ajustable en caliente (la usa el ajuste automático según los FPS del equipo).
+  function setQuality(next) {
+    quality = { ...quality, ...next };
+    bloom.enabled = quality.bloom;
+    resize();
+  }
+
+  return { render, warmup, setQuality, getQuality: () => ({ ...quality }) };
 }

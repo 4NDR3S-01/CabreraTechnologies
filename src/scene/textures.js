@@ -163,3 +163,29 @@ export function phoneTexture(font) {
   tex.anisotropy = 8;
   return tex;
 }
+
+// Ambiente de reflejos: cielo azul marino con una franja cian y dos "ventanas" de luz.
+// 256×128 basta: solo da color y brillo a los reflejos del metal.
+export function environmentTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext("2d");
+  const sky = g.createLinearGradient(0, 0, 0, 128);
+  sky.addColorStop(0, "#5d7290");
+  sky.addColorStop(0.42, "#1d3a5c");
+  sky.addColorStop(0.5, "#14b8c4");
+  sky.addColorStop(0.56, "#0f2341");
+  sky.addColorStop(1, "#050c1c");
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 256, 128);
+  g.fillStyle = "#ffffff";
+  g.globalAlpha = 0.9;
+  g.fillRect(40, 14, 46, 22);
+  g.globalAlpha = 0.55;
+  g.fillRect(160, 20, 60, 14);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
