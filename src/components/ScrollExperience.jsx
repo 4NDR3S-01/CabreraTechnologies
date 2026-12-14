@@ -40,6 +40,27 @@ export default function ScrollExperience() {
     const lenis = new Lenis({ lerp: reduced ? 1 : 0.1, smoothWheel: !reduced });
     lenis.stop();
 
+    /* ---------- alto de pantalla suavizado ----------
+       En el celular la barra del navegador cambia el alto visible de golpe al ocultarse o
+       aparecer. Los paneles de texto siguen ese alto con una curva suave (~300 ms) en
+       lugar de brincar. Si cambia el ancho (giro o ventana nueva), se ajusta al instante. */
+    let viewH = window.innerHeight;
+    let viewW = window.innerWidth;
+    const setViewH = (v) => html.style.setProperty("--view-h", `${v.toFixed(1)}px`);
+    setViewH(viewH);
+    const followViewport = () => {
+      const target = window.innerHeight;
+      if (window.innerWidth !== viewW || reduced) {
+        viewW = window.innerWidth;
+        if (viewH !== target) { viewH = target; setViewH(viewH); }
+        return;
+      }
+      const d = target - viewH;
+      if (d === 0) return;
+      viewH = Math.abs(d) < 0.5 ? target : viewH + d * 0.16;
+      setViewH(viewH);
+    };
+
     /* ---------- progreso de scroll ---------- */
     let bounds = [];
     const measure = () => {
@@ -150,6 +171,7 @@ export default function ScrollExperience() {
 
     function frame(now) {
       lenis.raf(now);
+      followViewport();
 
       if (loader && !exiting) {
         const shown = reduced ? target : shownAt(now);
@@ -161,13 +183,19 @@ export default function ScrollExperience() {
 
       panels.forEach((p, i) => {
         const u = local[i];
-        // entradas y salidas cortas: el texto pasa a la siguiente sección casi sin hueco
-        const inn = i === 0 ? 1 : range(u, 0.03, 0.13);
-        const out = i === 0 ? range(u, 0.36, 0.5) : range(u, 0.86, 0.96);
-        const o = inn * (1 - out);
-        const shift = (1 - inn) * 28 - out * 28;
+        const h = bounds[i].h;
+        // Tramos de entrada y salida (en fracción del capítulo). Durante esos tramos el
+        // texto se desplaza exactamente lo mismo que el scroll (1:1): sube con el dedo o la
+        // rueda como parte de la página, y en medio se queda quieto mientras corre la escena.
+        const [ia, ib] = i === 0 ? [-1, -1] : [0.03, 0.13];
+        const [oa, ob] = i === 0 ? [0.36, 0.5] : [0.86, 0.96];
+        const linIn = i === 0 ? 1 : clamp01((u - ia) / (ib - ia));
+        const linOut = clamp01((u - oa) / (ob - oa));
+        const shift = (1 - linIn) * (ib - ia) * h - linOut * (ob - oa) * h;
+        // la opacidad sí lleva curva suave, y aparece un poco antes de llegar a su sitio
+        const o = (i === 0 ? 1 : range(linIn, 0, 0.75)) * (1 - range(linOut, 0.25, 1));
         p.style.opacity = o.toFixed(3);
-        p.style.transform = `translate3d(0, ${shift.toFixed(1)}px, 0)`;
+        p.style.transform = `translate3d(0, ${shift.toFixed(2)}px, 0)`;
         p.style.visibility = o < 0.01 ? "hidden" : "visible";
       });
 
@@ -228,6 +256,7 @@ export default function ScrollExperience() {
       cancelAnimationFrame(raf);
       lenis.destroy();
       window.removeEventListener("resize", measure);
+      html.style.removeProperty("--view-h");
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("click", onGoto);
     };

@@ -152,11 +152,13 @@ a { color: inherit; }
 
 .panel {
   position: fixed;
-  /* Anclado arriba y abajo: sigue la pantalla visible real. Con una altura fija (svh),
-     al ocultarse la barra de Chrome el texto quedaba flotando a media pantalla. */
+  /* Alto = pantalla visible real. --view-h lo actualiza ScrollExperience con una
+     transición suave, para que el texto no brinque cuando la barra del navegador del
+     celular aparece o se oculta. Sin JavaScript se usa el alto dinámico (dvh). */
   top: 0;
-  bottom: 0;
   left: 0;
+  height: 100vh;
+  height: var(--view-h, 100dvh);
   display: flex;
   flex-direction: column;
   justify-content: center;
